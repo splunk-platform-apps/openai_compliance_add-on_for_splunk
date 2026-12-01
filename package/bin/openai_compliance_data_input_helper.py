@@ -1,8 +1,11 @@
 import json
 import traceback
+from datetime import datetime
 
 from openai_consts import (
     CANVAS_CONTENT,
+    DEFAULT_PAGE_LIMIT,
+    ENDPOINT_REGISTRY,
     USER_CANVASES,
     USERS,
 )
@@ -13,6 +16,23 @@ from utils import get_float_value
 
 def validate_input(definition: smi.ValidationDefinition):
     return
+
+
+def to_epoch(value):
+    """Normalize a created_at/updated_at value to a float epoch.
+
+    Skills/Agent Skills return epoch numbers; Workspace Plugins return an
+    ISO-8601 string (e.g. "2025-09-23T00:58:39+00:00"). Returns None when the
+    value is missing or cannot be parsed.
+    """
+    if value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    try:
+        return datetime.fromisoformat(str(value)).timestamp()
+    except (ValueError, TypeError):
+        return None
 
 
 def get_canvases(helper, base_url, api_key, workspace_id, params):
@@ -81,12 +101,23 @@ def stream_events(inputs: smi.InputDefinition, event_writer: smi.EventWriter):
 
             logger.debug(f"Using {checkpoint_value} as checkpoint for {endpoint_arg}")
 
-            params = {"limit": 450}
+            # Allow-list guard: reject endpoints we don't know how to handle
+            # before making any HTTP request (also protects against manual
+            # edits to inputs.conf).
+            endpoint_spec = ENDPOINT_REGISTRY.get(endpoint_arg)
+            if endpoint_spec is None:
+                logger.error(
+                    f"Unsupported endpoint '{endpoint_arg}'. "
+                    f"Allowed: {sorted(ENDPOINT_REGISTRY)}."
+                )
+                return
+
+            params = {"limit": DEFAULT_PAGE_LIMIT}
 
             event_count = 0
             sourcetype = f"openai:compliance:{endpoint_arg}"
 
-            if endpoint_arg == "canvases":
+            if endpoint_spec["mode"] == "nested":
                 canvases, last_id = get_canvases(
                     helper, base_url, api_key, workspace_id, {}
                 )
@@ -109,10 +140,20 @@ def stream_events(inputs: smi.InputDefinition, event_writer: smi.EventWriter):
                 checkpoint.update(checkpoint_name, last_id)
                 logger.debug(f"New checkpoint saved for canvases: {last_id}")
             else:
-                # get the data
-                data, last_id = helper.make_request(
-                    base_url, api_key, workspace_id, endpoint_arg, params
-                )
+                # get the data: GET (users/gpts/projects/plugins) or
+                # POST (skills/agent-skills)
+                if endpoint_spec["method"] == "POST":
+                    data, last_id = helper.make_request_post(
+                        base_url,
+                        api_key,
+                        workspace_id,
+                        endpoint_arg,
+                        {"limit": DEFAULT_PAGE_LIMIT},
+                    )
+                else:
+                    data, last_id = helper.make_request(
+                        base_url, api_key, workspace_id, endpoint_arg, params
+                    )
 
                 if not data:
                     logger.info(f"No data found for {endpoint_arg} at this time.")
@@ -123,12 +164,25 @@ def stream_events(inputs: smi.InputDefinition, event_writer: smi.EventWriter):
                 latest_created_at = checkpoint_value_ts
 
                 for event in data:
-                    created_at = event.get("created_at", 0)
+                    # created_at may be epoch (skills) or ISO-8601 (plugins)
+                    created_at = to_epoch(event.get("created_at"))
 
                     if created_at is None:
+                        # Keep events that have no usable timestamp (e.g. some
+                        # plugins) rather than dropping them; index with no
+                        # explicit time so Splunk falls back to ingest time.
                         logger.warning(
-                            f"Skipping event with invalid created_at: {created_at}"
+                            f"Event without a parseable created_at for "
+                            f"{endpoint_arg}; indexing without explicit time."
                         )
+                        event_writer.write_event(
+                            smi.Event(
+                                data=json.dumps(event),
+                                index=input_item.get("index"),
+                                sourcetype=sourcetype,
+                            )
+                        )
+                        event_count += 1
                         continue
 
                     # event already ingested

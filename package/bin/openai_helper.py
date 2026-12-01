@@ -1,7 +1,11 @@
 import logging
 
 import requests
-from openai_consts import ADDON_NAME, GET_FILE_CONTENT, OPENAI_COMPLIANCE_API_BASE_URL
+from openai_consts import (
+    ADDON_NAME,
+    GET_FILE_CONTENT,
+    OPENAI_COMPLIANCE_API_BASE_URL,
+)
 from requests.adapters import HTTPAdapter
 from solnlib import conf_manager, log
 from solnlib.modular_input import checkpointer
@@ -77,7 +81,7 @@ class OpenAIHelper:
             status=3,
             backoff_factor=0.5,
             status_forcelist=[429, 500, 502, 503, 504],
-            allowed_methods=frozenset(["GET"]),
+            allowed_methods=frozenset(["GET", "POST"]),
             respect_retry_after_header=True,
             raise_on_status=False,
         )
@@ -127,12 +131,87 @@ class OpenAIHelper:
                         break
 
                     compliance_data.extend(data)
-                    has_more = result.get("has_more", False)
-                    last_index = result.get("last_id") or result.get("last_end_time")
 
-                    if has_more and last_index:
-                        # Update params to fetch next page
+                    has_more = result.get("has_more", False)
+                    next_cursor = result.get("cursor")
+                    last_index = (
+                        result.get("last_id")
+                        or result.get("last_end_time")
+                        or next_cursor
+                    )
+
+                    if has_more and next_cursor:
+                        # Newer endpoints (e.g. plugins) paginate with an
+                        # opaque cursor.
+                        request_params["cursor"] = next_cursor
+                    elif has_more and last_index:
+                        # Legacy endpoints paginate with after +
+                        # last_id/last_end_time.
                         request_params["after"] = last_index
+                    else:
+                        break
+
+            return compliance_data, last_index
+
+        except requests.RequestException as e:
+            self.logger.error(f"Request failed: {e}")
+            raise
+        except Exception as e:
+            self.logger.error(f"Unexpected error: {e}")
+            raise
+
+    def make_request_post(self, base_url, api_key, workspace_id, endpoint, body):
+        """List-style endpoints exposed as POST (e.g. skills, agent-skills).
+
+        The request body carries pagination (``limit`` is required, ``cursor``
+        is optional). Returns the same ``(data, last_index)`` contract as
+        ``make_request`` so callers can treat GET and POST endpoints uniformly.
+        """
+        try:
+            compliance_data = []
+            last_index = None
+            request_body = dict(body or {})
+            request_body.setdefault("limit", 450)  # limit is required by the API
+            timeout = (3, 30)
+
+            url = (
+                OPENAI_COMPLIANCE_API_BASE_URL.format(
+                    base_url=base_url, workspace_id=workspace_id
+                )
+                + "/"
+                + endpoint
+            )
+
+            self.logger.debug(f"URL (POST): {url}")
+
+            headers = {
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+            }
+
+            with self.build_session() as session:
+                while True:
+                    response = session.post(
+                        url=url, json=request_body, headers=headers, timeout=timeout
+                    )
+
+                    response.raise_for_status()
+
+                    result = response.json()
+
+                    data = result.get("data", None)
+
+                    if not data:
+                        break
+
+                    compliance_data.extend(data)
+
+                    has_more = result.get("has_more", False)
+                    next_cursor = result.get("cursor")
+                    last_index = result.get("last_id") or next_cursor
+
+                    if has_more and next_cursor:
+                        request_body["cursor"] = next_cursor
                     else:
                         break
 
