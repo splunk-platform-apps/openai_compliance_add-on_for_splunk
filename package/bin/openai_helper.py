@@ -1,7 +1,11 @@
 import logging
 
 import requests
-from openai_consts import ADDON_NAME, GET_FILE_CONTENT, OPENAI_COMPLIANCE_API_BASE_URL
+from openai_consts import (
+    ADDON_NAME,
+    GET_FILE_CONTENT,
+    OPENAI_COMPLIANCE_API_BASE_URL,
+)
 from requests.adapters import HTTPAdapter
 from solnlib import conf_manager, log
 from solnlib.modular_input import checkpointer
@@ -77,7 +81,7 @@ class OpenAIHelper:
             status=3,
             backoff_factor=0.5,
             status_forcelist=[429, 500, 502, 503, 504],
-            allowed_methods=frozenset(["GET"]),
+            allowed_methods=frozenset(["GET", "POST"]),
             respect_retry_after_header=True,
             raise_on_status=False,
         )
@@ -89,11 +93,18 @@ class OpenAIHelper:
         session.mount("http://", adapter)
         return session
 
-    def make_request(self, base_url, api_key, workspace_id, endpoint, params):
+    def make_request(
+        self, base_url, api_key, workspace_id, endpoint, params=None, method="GET"
+    ):
         try:
             compliance_data = []
             last_index = None
             request_params = dict(params or {})
+            http_method = (method or "GET").upper()
+            if http_method == "POST":
+                # limit is required by the POST list endpoints (skills,
+                # agent-skills).
+                request_params.setdefault("limit", 450)
             timeout = (3, 30)
 
             url = (
@@ -104,7 +115,7 @@ class OpenAIHelper:
                 + endpoint
             )
 
-            self.logger.debug(f"URL: {url}")
+            self.logger.debug(f"URL ({http_method}): {url}")
 
             headers = {
                 "Authorization": f"Bearer {api_key}",
@@ -113,9 +124,22 @@ class OpenAIHelper:
 
             with self.build_session() as session:
                 while True:
-                    response = session.get(
-                        url=url, params=request_params, headers=headers, timeout=timeout
-                    )
+                    if http_method == "POST":
+                        # POST endpoints carry pagination in the JSON body.
+                        response = session.post(
+                            url=url,
+                            json=request_params,
+                            headers=headers,
+                            timeout=timeout,
+                        )
+                    else:
+                        # GET endpoints carry pagination in the query string.
+                        response = session.get(
+                            url=url,
+                            params=request_params,
+                            headers=headers,
+                            timeout=timeout,
+                        )
 
                     response.raise_for_status()
 
@@ -127,11 +151,22 @@ class OpenAIHelper:
                         break
 
                     compliance_data.extend(data)
-                    has_more = result.get("has_more", False)
-                    last_index = result.get("last_id") or result.get("last_end_time")
 
-                    if has_more and last_index:
-                        # Update params to fetch next page
+                    has_more = result.get("has_more", False)
+                    next_cursor = result.get("cursor")
+                    last_index = (
+                        result.get("last_id")
+                        or result.get("last_end_time")
+                        or next_cursor
+                    )
+
+                    if has_more and next_cursor:
+                        # Newer endpoints (e.g. plugins, skills, agent-skills)
+                        # paginate with an opaque cursor.
+                        request_params["cursor"] = next_cursor
+                    elif has_more and last_index:
+                        # Legacy endpoints paginate with after +
+                        # last_id/last_end_time.
                         request_params["after"] = last_index
                     else:
                         break

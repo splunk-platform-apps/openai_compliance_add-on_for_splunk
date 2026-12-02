@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](http://keepachangelog.com/) and this project adheres to [Semantic Versioning](http://semver.org/).
 
+## [v1.4.0] - 2026-11-30
+
+### Added
+- Compliance Data Input: three new endpoints in the "Endpoint" dropdown - Workspace Plugins (`plugins`), Skills (`skills`) and Agent Skills (`agent-skills`).
+- Support for list endpoints exposed as POST (Skills and Agent Skills) in addition to GET.
+- Opaque `cursor` pagination alongside the existing `after` + `last_id`/`last_end_time` pagination.
+- Normalization of `created_at` values that may be epoch numbers (Skills, Agent Skills) or ISO-8601 strings (Workspace Plugins) when assigning `_time` and tracking checkpoints.
+
 ## [v1.3.1] - 2026-09-04
 
 ### Added
