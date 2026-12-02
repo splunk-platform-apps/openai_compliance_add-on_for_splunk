@@ -10,7 +10,6 @@ CANVAS_CONTENT = "users/{user_id}/canvas/{textdoc_id}"
 LIST_FILES = "logs"
 GET_FILE_CONTENT = "logs/{log_file_id}"
 
-# New endpoints (FDSE-3610): Workspace Plugins, Skills and Agent Skills.
 CANVASES = "canvases"
 PLUGINS = "plugins"
 SKILLS = "skills"

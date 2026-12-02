@@ -143,12 +143,13 @@ def stream_events(inputs: smi.InputDefinition, event_writer: smi.EventWriter):
                 # get the data: GET (users/gpts/projects/plugins) or
                 # POST (skills/agent-skills)
                 if endpoint_spec["method"] == "POST":
-                    data, last_id = helper.make_request_post(
+                    data, last_id = helper.make_request(
                         base_url,
                         api_key,
                         workspace_id,
                         endpoint_arg,
                         {"limit": DEFAULT_PAGE_LIMIT},
+                        method="POST",
                     )
                 else:
                     data, last_id = helper.make_request(
@@ -168,21 +169,16 @@ def stream_events(inputs: smi.InputDefinition, event_writer: smi.EventWriter):
                     created_at = to_epoch(event.get("created_at"))
 
                     if created_at is None:
-                        # Keep events that have no usable timestamp (e.g. some
-                        # plugins) rather than dropping them; index with no
-                        # explicit time so Splunk falls back to ingest time.
+                        # created_at is nullable per the Compliance API spec.
+                        # The checkpoint is a created_at high-water mark, so an
+                        # event without a timestamp would never be checkpointed
+                        # and would be re-ingested on every run (duplicates).
+                        # Skip it. (Volume of skips to be reviewed after
+                        # testing.)
                         logger.warning(
-                            f"Event without a parseable created_at for "
-                            f"{endpoint_arg}; indexing without explicit time."
+                            f"Skipping event without a parseable created_at "
+                            f"for {endpoint_arg}."
                         )
-                        event_writer.write_event(
-                            smi.Event(
-                                data=json.dumps(event),
-                                index=input_item.get("index"),
-                                sourcetype=sourcetype,
-                            )
-                        )
-                        event_count += 1
                         continue
 
                     # event already ingested
