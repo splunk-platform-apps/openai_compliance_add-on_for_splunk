@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](http://keepachangelog.com/) and this project adheres to [Semantic Versioning](http://semver.org/).
 
+## [v1.3.2] - 2026-12-03
+
+### Fixed
+- Compliance Logs Input: parse ISO-8601 timestamps with or without fractional seconds (fixes #34).
+
 ## [v1.3.1] - 2026-09-04
 
 ### Added

@@ -94,11 +94,13 @@ def stream_events(inputs: smi.InputDefinition, event_writer: smi.EventWriter):
 
                 # convert timestamp to float
                 if timestamp_str:
-                    timestamp = (
-                        datetime.strptime(timestamp_str, "%Y-%m-%dT%H:%M:%S.%fZ")
-                        .replace(tzinfo=UTC)
-                        .timestamp()
-                    )
+                    # Accept ISO-8601 with or without fractional seconds (and
+                    # any offset). The API omits fractional seconds on
+                    # exact-second events (issue #34). fromisoformat handles
+                    # both; normalize a trailing "Z" for Python < 3.11.
+                    timestamp = datetime.fromisoformat(
+                        timestamp_str.replace("Z", "+00:00")
+                    ).timestamp()
 
                 event_writer.write_event(
                     smi.Event(
