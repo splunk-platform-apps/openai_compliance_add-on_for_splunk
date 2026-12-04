@@ -330,6 +330,10 @@
         "version": "1.3.2",
         "displayName": "OpenAI Compliance Add-on for Splunk",
         "schemaVersion": "0.0.10",
+        "supportedPythonVersion": [
+            "3.9",
+            "3.13"
+        ],
         "supportedThemes": [
             "light",
             "dark"
