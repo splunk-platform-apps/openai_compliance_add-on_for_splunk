@@ -1,0 +1,65 @@
+name: Publish release to Splunkbase
+
+on:
+  release:
+    types: [published]
+  # To prevent workflows from triggering each other in a loop, but keep picking up releases.
+  workflow_run:
+    workflows: [Package Splunk Add-On and Run AppInspect]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published GitHub release tag (e.g. v2.1.0)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  # A successful build can skip Upload Release. Require that job to have
+  # succeeded in this attempt before publishing from workflow_run.
+  check-release:
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      released: ${{ steps.check.outputs.released }}
+    steps:
+      - name: Check that the build uploaded a release
+        id: check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RUN_ID: ${{ github.event.workflow_run.id }}
+          BUILD_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          released="$(gh api --paginate --slurp \
+            "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN_ID/attempts/$BUILD_RUN_ATTEMPT/jobs" |
+            jq -r 'any(.[].jobs[]; .name == "call-workflow / Upload Release" and .conclusion == "success")')"
+          echo "released=$released" >> "$GITHUB_OUTPUT"
+          if [[ "$released" == 'false' ]]; then
+            echo '::notice::Skipping Splunkbase publication because Upload Release did not succeed in this build attempt.'
+          fi
+
+  publish:
+    needs: check-release
+    # Direct release events and manual runs can proceed when check-release is skipped.
+    if: >-
+      !cancelled() &&
+      (github.event_name != 'workflow_run' || needs.check-release.outputs.released == 'true')
+    concurrency:
+      group: splunkbase-${{ github.event.release.tag_name || github.event.workflow_run.head_branch || inputs.tag }}
+      cancel-in-progress: false
+    uses: splunk-platform-apps/.github/.github/workflows/reusable-splunkbase-release.yml@v1
+    with:
+      tag: ${{ github.event.release.tag_name || github.event.workflow_run.head_branch || inputs.tag }}
+    secrets:
+      SPLUNKBASE_FS_USERNAME: ${{ secrets.SPLUNKBASE_FS_USERNAME }}
+      SPLUNKBASE_FS_PASSWORD: ${{ secrets.SPLUNKBASE_FS_PASSWORD }}
