@@ -45,7 +45,7 @@ Usage and configuration are described in the following steps.
 
 #### OpenAI Compliance Data Input
 
-This input can retrieve data from: Canvases, GPTs, Projects, Users.
+This input can retrieve data from: Canvases, GPTs, Projects, Users, Workspace Plugins, Skills, Agent Skills.
 
 To create such an input, follow these instructions:
 
@@ -61,7 +61,7 @@ Input name                |Corresponding field in Splunk Web | Description|
 |`interval`               |Interval                          |Time interval of input in seconds.|
 |`index`                  |Index                             |The index in which the data will be stored. The default is <code>default</code>.|
 |`account`                |Account to use                    |The account created in the Configuration tab.|
-|`endpoint`               |Endpoint                          |The endpoint where you want to get data from. Available options: Canvases, GPTs, Projects, Users.
+|`endpoint`               |Endpoint                          |The endpoint where you want to get data from. Available options: Canvases, GPTs, Projects, Users, Workspace Plugins, Skills, Agent Skills.
 
 ##### Sourcetypes
 
@@ -72,6 +72,9 @@ Canvases             | openai:compliance:canvases       |
 GPTS                 | openai:compliance:gpts           |
 Projects             | openai:compliance:projects       |
 Users                | openai:compliance:users          |
+Workspace Plugins    | openai:compliance:plugins        |
+Skills               | openai:compliance:skills         |
+Agent Skills         | openai:compliance:agent-skills   |
 
 #### OpenAI Compliance Logs Input
 
