@@ -11,6 +11,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - Support for list endpoints exposed as POST (Skills and Agent Skills) in addition to GET.
 - Opaque `cursor` pagination alongside the existing `after` + `last_id`/`last_end_time` pagination.
 - Normalization of `created_at` values that may be epoch numbers (Skills, Agent Skills) or ISO-8601 strings (Workspace Plugins) when assigning `_time` and tracking checkpoints.
+## [v1.3.2] - 2026-12-03
+
+### Fixed
+- Compliance Logs Input: parse ISO-8601 timestamps with or without fractional seconds (fixes #34).
 
 ## [v1.3.1] - 2026-09-04
 
